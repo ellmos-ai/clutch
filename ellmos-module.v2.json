@@ -21,6 +21,9 @@
     "library",
     "cli"
   ],
+  "ui": {
+    "agent_only": true
+  },
   "state": {
     "ownership": "module",
     "location": "user-home"
