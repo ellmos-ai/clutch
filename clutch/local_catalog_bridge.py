@@ -46,11 +46,19 @@ def load_ocean_model_tuning_catalog(catalog_path: Optional[Path] = None) -> dict
 
 
 def _select_tier(tiers: list[dict[str, Any]], host_ram_gib: float) -> dict[str, Any]:
+    """Return the largest tier the host satisfies.
+
+    A host below the smallest tier gets that tier marked ``supported=False``:
+    the model does not fit, and its ``num_ctx_safe`` belongs to a RAM class the
+    host does not have.
+    """
     ordered = sorted(tiers, key=lambda item: float(item.get("min_ram_gib", 0)))
-    chosen = ordered[0]
+    chosen = None
     for tier in ordered:
         if host_ram_gib + 0.5 >= float(tier.get("min_ram_gib", 0)):
             chosen = tier
+    if chosen is None:
+        return {**ordered[0], "supported": False}
     return chosen
 
 

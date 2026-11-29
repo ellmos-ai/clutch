@@ -105,3 +105,29 @@ def test_getriebe_apply_local_tuning_catalog_preserves_cloud_gears() -> None:
     assert ink.num_ctx_safe == 16384
     assert ink.recommended_max_tool_rounds == 40
     assert ink.confidence_tier == "measured_live"
+
+
+def test_host_below_smallest_tier_gets_no_gear():
+    from clutch.local_catalog_bridge import build_local_gears_from_catalog
+
+    catalog = {
+        "schema": "ocean.model-tuning-catalog.v1",
+        "models": [
+            {
+                "model_id": "big:70b",
+                "ram_tiers": [
+                    {"min_ram_gib": 48, "num_ctx_safe": 32768, "supported": True},
+                    {"min_ram_gib": 64, "num_ctx_safe": 65536, "supported": True},
+                ],
+            }
+        ],
+    }
+    assert build_local_gears_from_catalog(host_ram_gib=4, catalog_data=catalog) == {}
+
+    gears = build_local_gears_from_catalog(host_ram_gib=4, catalog_data=catalog, include_unsupported=True)
+    gear = gears["ollama-big-70b"]
+    assert gear["schwaechen"] == ["ram_zu_knapp"]
+    assert gear["min_ram_gib"] == 48
+
+    fitting = build_local_gears_from_catalog(host_ram_gib=48, catalog_data=catalog)
+    assert fitting["ollama-big-70b"]["num_ctx_safe"] == 32768
