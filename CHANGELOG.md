@@ -10,6 +10,9 @@ T-20260822-230246761 ergänzt den aktuellen 0.6.3-Stand um einen
 Provider-Katalogvertrag, ohne zwischenzeitliche Modell-, CI- oder
 Multi-Host-Änderungen zu überschreiben.
 
+### Changed
+- **Gemini-4-Preise (`2026-12-01`)**: `gemini-4-carbon` und `gemini-4-argon` rechnen nach dem Ende des Einführungspreises mit dem regulären Preis von 4,00/20,00 USD je 1M Token (`kosten_input_1k` 0.004, `kosten_output_1k` 0.020). Vorher galten 2,00/10,00 USD bis 2026-11-30.
+
 ### Added
 - **Google Gemini-4-Modellfamilie (`2026-11-23`)**: Neue direkte Google-API-Gänge `gemini-4-carbon` (G5), `gemini-4-neon` (G5), `gemini-4-argon` (G4) und `gemini-4-hydrogen` (G2, neuer bevorzugter schneller Google-Gang vor `gemini-3.7-flash` und `gemini-flash`) sowie die live über `agy 1.5.14` verifizierten `agy`-Gänge `agy-gemini-4-carbon`, `agy-gemini-4-neon`, `agy-gemini-4-argon` und `agy-gemini-4-hydrogen` im Getriebe (`clutch/config/getriebe.json`) ergänzt. Bestehende `3.x`-Gänge (`gemini-pro`, `gemini-3.7-flash`, `gemini-flash`, `agy-gemini-3.x`) bleiben rückwärtskompatibel als Fallbacks erhalten.
 - Öffentliche, JSON-fähige Auflösung für Runner, `self`, Familien, exakte
