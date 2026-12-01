@@ -242,17 +242,21 @@ class GeminiMotor(Motor):
 
             text = response.text or ""
 
-            # Token-Counts aus usage_metadata
-            input_tokens = 0
-            output_tokens = 0
-            if response.usage_metadata:
-                input_tokens = response.usage_metadata.prompt_token_count or 0
-                output_tokens = response.usage_metadata.candidates_token_count or 0
+            usage = response.usage_metadata
+            prompt_tokens = getattr(usage, "prompt_token_count", None)
+            candidate_tokens = getattr(usage, "candidates_token_count", None)
+            tool_input_tokens = getattr(usage, "tool_use_prompt_token_count", None) or 0
+            cached_tokens = getattr(usage, "cached_content_token_count", None) or 0
+            reasoning_tokens = getattr(usage, "thoughts_token_count", None) or 0
+            usage_observed = prompt_tokens is not None and candidate_tokens is not None
 
             return MotorErgebnis(
                 text=text,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
+                input_tokens=(prompt_tokens or 0) + tool_input_tokens,
+                output_tokens=(candidate_tokens or 0) + reasoning_tokens,
+                cached_input_tokens=cached_tokens,
+                reasoning_tokens=reasoning_tokens,
+                usage_status="observed" if usage_observed else "unknown",
                 model_id=config.model_id,
                 provider=self.provider_name,
                 latenz_sekunden=time.time() - t0,
