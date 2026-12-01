@@ -111,6 +111,7 @@ def test_fahrer_verbucht_tokens_und_kosten():
                 output_tokens=500,
                 model_id=config.model_id,
                 provider=config.provider,
+                usage_status="observed",
             )
 
         erg = fahrer.fahren("Implementiere ein neues Feature", handler=handler)
@@ -119,11 +120,66 @@ def test_fahrer_verbucht_tokens_und_kosten():
 
         tank = fahrer.tankuhr.stand()
         assert tank.fahrten_heute >= 1, "Tankuhr hat Fahrt nicht aufgezeichnet"
-        model_id = erg.config.model_id if erg.config else ""
-        gang_obj = fahrer.getriebe.gang(model_id)
+        gang_obj = erg.config.gang if erg.config else None
         if gang_obj and not gang_obj.ist_kostenlos:
             assert tank.kosten_heute_usd > 0, "Tankuhr blieb auf 0 -- Kosten nicht verbucht"
         print("[OK] Fahrer verbucht Tokens + Kosten")
+
+
+def test_fahrer_verbucht_kosten_fuer_bezahlten_gang():
+    """Deterministisch: ohne kostenlose Gaenge muss ein beobachteter Verbrauch Kosten erzeugen.
+
+    Die Gang-Wahl haengt sonst vom Host ab (z. B. Windows-Runner waehlt einen
+    bezahlten Gang, Linux einen kostenlosen agy-Gang), wodurch der Kostenpfad
+    nur auf manchen Plattformen geprueft wurde.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        fahrer = Fahrer(db_path=Path(tmp) / "clutch.db")
+        for gang in list(fahrer.getriebe.alle_gaenge(einschliesslich_deaktiviert=True)):
+            if gang.ist_kostenlos:
+                fahrer.getriebe.entferne_gang(gang.name)
+
+        def handler(config, task):
+            return MotorErgebnis(
+                text="ok",
+                input_tokens=1000,
+                output_tokens=500,
+                model_id=config.model_id,
+                provider=config.provider,
+                usage_status="observed",
+            )
+
+        erg = fahrer.fahren("Implementiere ein neues Feature", handler=handler)
+        assert erg.erfolg
+        assert erg.config is not None and erg.config.gang is not None
+        assert not erg.config.gang.ist_kostenlos
+        tank = fahrer.tankuhr.stand()
+        assert tank.kosten_heute_usd > 0, "Kosten fuer bezahlten Gang nicht verbucht"
+        assert tank.unmetered_fahrten_heute == 0
+
+
+def test_fahrer_unbekannter_verbrauch_bleibt_ungemessen():
+    """usage_status='unknown' darf keine Kosten erfinden, sondern bleibt ungemessen."""
+    with tempfile.TemporaryDirectory() as tmp:
+        fahrer = Fahrer(db_path=Path(tmp) / "clutch.db")
+        for gang in list(fahrer.getriebe.alle_gaenge(einschliesslich_deaktiviert=True)):
+            if gang.ist_kostenlos:
+                fahrer.getriebe.entferne_gang(gang.name)
+
+        def handler(config, task):
+            return MotorErgebnis(
+                text="ok",
+                input_tokens=1000,
+                output_tokens=500,
+                model_id=config.model_id,
+                provider=config.provider,
+            )
+
+        erg = fahrer.fahren("Implementiere ein neues Feature", handler=handler)
+        assert erg.erfolg
+        tank = fahrer.tankuhr.stand()
+        assert tank.kosten_heute_usd == 0
+        assert tank.unmetered_fahrten_heute == 1
 
 
 def test_fahrer_db_pfad_nicht_im_repo():
