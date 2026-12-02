@@ -32,8 +32,10 @@ import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional, Sequence
 import time
+
+from clutch.capability_profiles import DomainCapabilityProfile, check_capability_fit
 
 
 # ---------------------------------------------------------------------------
@@ -75,6 +77,19 @@ CREATE TABLE IF NOT EXISTS profiles (
 CREATE TABLE IF NOT EXISTS active_profiles (
     scope TEXT PRIMARY KEY CHECK(scope IN ('user', 'zweck', 'toolset')),
     name  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS domain_capability_profiles (
+    domain               TEXT NOT NULL,
+    model                TEXT NOT NULL,
+    strengths            TEXT NOT NULL DEFAULT '[]',
+    weaknesses           TEXT NOT NULL DEFAULT '[]',
+    dependencies         TEXT NOT NULL DEFAULT '[]',
+    min_recommended_tier TEXT NOT NULL DEFAULT 'worker',
+    quality_score        REAL NOT NULL DEFAULT 0.8,
+    notes                TEXT NOT NULL DEFAULT '',
+    updated_at           REAL NOT NULL,
+    PRIMARY KEY (domain, model)
 );
 """
 
@@ -283,3 +298,139 @@ class ProfileManager:
             raise ValueError(f"Ungültiger Scope '{scope}'")
 
         return Profil(name="standard", scope=scope, payload=payload)
+
+    # ------------------------------------------------------------------
+    # Bereichsspezifische Fähigkeitsprofile (3-Säulen-Admission Säule 1)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _row_zu_faehigkeitsprofil(row: sqlite3.Row) -> DomainCapabilityProfile:
+        return DomainCapabilityProfile(
+            domain=row["domain"],
+            model=row["model"],
+            strengths=tuple(json.loads(row["strengths"])),
+            weaknesses=tuple(json.loads(row["weaknesses"])),
+            dependencies=tuple(json.loads(row["dependencies"])),
+            min_recommended_tier=row["min_recommended_tier"],
+            quality_score=float(row["quality_score"]),
+            notes=row["notes"] or "",
+        )
+
+    def speichere_faehigkeitsprofil(
+        self,
+        profil: DomainCapabilityProfile,
+    ) -> DomainCapabilityProfile:
+        """Speichert oder aktualisiert ein bereichsspezifisches Fähigkeitsprofil."""
+        now = time.time()
+        with self._conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO domain_capability_profiles (
+                    domain, model, strengths, weaknesses, dependencies,
+                    min_recommended_tier, quality_score, notes, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(domain, model) DO UPDATE SET
+                    strengths            = excluded.strengths,
+                    weaknesses           = excluded.weaknesses,
+                    dependencies         = excluded.dependencies,
+                    min_recommended_tier = excluded.min_recommended_tier,
+                    quality_score        = excluded.quality_score,
+                    notes                = excluded.notes,
+                    updated_at           = excluded.updated_at
+                """,
+                (
+                    profil.domain,
+                    profil.model,
+                    json.dumps(list(profil.strengths), ensure_ascii=False),
+                    json.dumps(list(profil.weaknesses), ensure_ascii=False),
+                    json.dumps(list(profil.dependencies), ensure_ascii=False),
+                    profil.min_recommended_tier,
+                    profil.quality_score,
+                    profil.notes,
+                    now,
+                ),
+            )
+        return profil
+
+    def lade_faehigkeitsprofil(
+        self,
+        domain: str,
+        model: str,
+    ) -> Optional[DomainCapabilityProfile]:
+        """Lädt das Fähigkeitsprofil für ``(domain, model)`` oder gibt ``None`` zurück."""
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM domain_capability_profiles WHERE domain = ? AND model = ?",
+                (domain.strip(), model.strip()),
+            ).fetchone()
+        return self._row_zu_faehigkeitsprofil(row) if row else None
+
+    def liste_faehigkeitsprofile(
+        self,
+        domain: Optional[str] = None,
+        model: Optional[str] = None,
+    ) -> list[DomainCapabilityProfile]:
+        """Listet gespeicherte Fähigkeitsprofile optional gefiltert nach Domain/Modell."""
+        clauses: list[str] = []
+        params: list[str] = []
+        if domain is not None:
+            clauses.append("domain = ?")
+            params.append(domain.strip())
+        if model is not None:
+            clauses.append("model = ?")
+            params.append(model.strip())
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        with self._conn() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM domain_capability_profiles{where} ORDER BY domain, model",
+                params,
+            ).fetchall()
+        return [self._row_zu_faehigkeitsprofil(r) for r in rows]
+
+    def loesche_faehigkeitsprofil(self, domain: str, model: str) -> bool:
+        """Löscht ein Fähigkeitsprofil für ``(domain, model)``."""
+        with self._conn() as conn:
+            cur = conn.execute(
+                "DELETE FROM domain_capability_profiles WHERE domain = ? AND model = ?",
+                (domain.strip(), model.strip()),
+            )
+            return cur.rowcount > 0
+
+    def pruefe_faehigkeit(
+        self,
+        domain: str,
+        model: str,
+        *,
+        task_class: Optional[str] = None,
+        required_strengths: Sequence[str] = (),
+        forbidden_weaknesses: Sequence[str] = (),
+        required_dependencies: Sequence[str] = (),
+        min_quality: float = 0.0,
+        target_tier: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Fail-closed Fähigkeitsprüfung gegen ein gespeichertes DomainCapabilityProfile."""
+        profil = self.lade_faehigkeitsprofil(domain, model)
+        if profil is None:
+            return {
+                "fits": False,
+                "domain": domain,
+                "model": model,
+                "score": 0.0,
+                "min_quality": float(min_quality),
+                "min_recommended_tier": None,
+                "recommended_tier_met": False,
+                "missing_dependencies": list(required_dependencies),
+                "missing_strengths": list(required_strengths),
+                "matched_weaknesses": [],
+                "reasons": ["profile_not_found"],
+            }
+        return check_capability_fit(
+            profil,
+            task_class=task_class,
+            required_strengths=required_strengths,
+            forbidden_weaknesses=forbidden_weaknesses,
+            required_dependencies=required_dependencies,
+            min_quality=min_quality,
+            target_tier=target_tier,
+        )
