@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 if TYPE_CHECKING:
-    from clutch.getriebe import Getriebe
+    from clutch.getriebe import Gang, Getriebe
 
 OCEAN_TUNING_SCHEMA = "ocean.model-tuning-catalog.v1"
 
@@ -151,6 +151,13 @@ def build_local_gears_from_catalog(
     return gears
 
 
+def _gear_with_same_model(getriebe: Getriebe, provider: str, model_id: str) -> Optional[Gang]:
+    for gear in getriebe.alle_gaenge(einschliesslich_deaktiviert=True):
+        if gear.provider == provider and gear.model_id == model_id:
+            return gear
+    return None
+
+
 def sync_local_gears_into_getriebe(
     getriebe: Getriebe,
     *,
@@ -163,7 +170,8 @@ def sync_local_gears_into_getriebe(
     """Overlay RAM-matched local Ollama gears onto a ``Getriebe`` instance.
 
     Gears that do not exist yet are created via ``registriere_gang`` (user overrides apply).
-    A gear of the same name that already exists (curated in ``getriebe.json``) is NOT replaced:
+    A gear that already exists (curated in ``getriebe.json``) under the same name, or under
+    another name with the same provider and ``model_id``, is NOT replaced and not duplicated:
     only ``num_ctx_safe``, ``min_ram_gib`` and ``confidence_tier`` are filled in, all curated
     fields (strengths, availability, runners, lifecycle, costs, ...) stay untouched. If the
     existing gear points at a different ``model_id`` it is left alone and a warning is added.
@@ -181,6 +189,13 @@ def sync_local_gears_into_getriebe(
     result.warnings.extend(projected.warnings)
     for name, cfg in projected.items():
         existing = getriebe.gang(name, einschliesslich_deaktiviert=True)
+        if existing is None:
+            # Curated gear names do not always follow the catalog slug (``ollama-qwen3`` carries
+            # ``qwen3:4b``). Reuse that gear instead of registering the same model twice, which
+            # would also bring a model back that the user disabled under its curated name.
+            twin = _gear_with_same_model(getriebe, cfg["provider"], cfg["model_id"])
+            if twin is not None:
+                name, existing = twin.name, twin
         if existing is not None:
             if existing.model_id != cfg["model_id"]:
                 result.warnings.append(

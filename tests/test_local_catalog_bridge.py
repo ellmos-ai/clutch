@@ -148,6 +148,37 @@ def test_existing_curated_gear_is_enriched_not_replaced() -> None:
     assert (gear.num_ctx_safe, gear.min_ram_gib, gear.confidence_tier) == (16384, 16, "curated")
 
 
+def test_curated_gear_with_other_name_but_same_model_is_enriched_not_duplicated() -> None:
+    getriebe = Getriebe()
+    curated = Gang(name="ollama-gemma4", provider="ollama", model_id="gemma4:12b", gang=1,
+                   leistung="basis", kosten_input_1k=0.0, kosten_output_1k=0.0, max_context=8192)
+    getriebe.registriere_gang(curated)
+    result = getriebe.apply_local_tuning_catalog(host_ram_gib=32.0, catalog_data=_sample_catalog())
+    assert "ollama-gemma4" in result.merged and result["ollama-gemma4"] is curated
+    assert "ollama-gemma4-12b" not in result and getriebe.gang("ollama-gemma4-12b") is None
+    assert (curated.num_ctx_safe, curated.min_ram_gib, curated.max_context) == (16384, 16, 8192)
+    same_model = [g.name for g in getriebe.alle_gaenge(True) if g.model_id == "gemma4:12b"]
+    assert same_model == ["ollama-gemma4"]
+
+
+def test_disabled_curated_model_is_not_reintroduced_under_catalog_name(tmp_path: Path, monkeypatch) -> None:
+    home = tmp_path / "clutch-home"
+    home.mkdir()
+    (home / "user_overrides.json").write_text(
+        json.dumps({"disabled_models": ["ollama-qwen3"]}), encoding="utf-8"
+    )
+    monkeypatch.setenv("CLUTCH_HOME", str(home))
+    getriebe = Getriebe()
+    model_id = getriebe.gang("ollama-qwen3", einschliesslich_deaktiviert=True).model_id
+    catalog = {
+        "schema": "ocean.model-tuning-catalog.v1",
+        "models": [{"model_id": model_id, "ram_tiers": [{"min_ram_gib": 8, "num_ctx_safe": 4096}]}],
+    }
+    result = getriebe.apply_local_tuning_catalog(host_ram_gib=16.0, catalog_data=catalog)
+    assert result.created == [] and result.merged == ["ollama-qwen3"]
+    assert [g.name for g in getriebe.alle_gaenge() if g.model_id == model_id] == []
+
+
 def test_existing_gear_with_other_model_id_is_left_alone_with_warning() -> None:
     getriebe = Getriebe()
     getriebe.registriere_gang(
