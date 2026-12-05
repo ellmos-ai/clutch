@@ -179,6 +179,17 @@ def test_disabled_curated_model_is_not_reintroduced_under_catalog_name(tmp_path:
     assert [g.name for g in getriebe.alle_gaenge() if g.model_id == model_id] == []
 
 
+def test_same_model_on_another_endpoint_is_not_treated_as_twin() -> None:
+    getriebe = Getriebe()
+    remote = Gang(name="remote-gemma4", provider="ollama", model_id="gemma4:12b", gang=1,
+                  leistung="basis", kosten_input_1k=0.0, kosten_output_1k=0.0, max_context=8192,
+                  endpoint="http://bighost:11434")
+    getriebe.registriere_gang(remote)
+    result = getriebe.apply_local_tuning_catalog(host_ram_gib=32.0, catalog_data=_sample_catalog())
+    assert "remote-gemma4" not in result.merged and "ollama-gemma4-12b" in result.created
+    assert (remote.num_ctx_safe, remote.min_ram_gib) == (None, None)
+
+
 def test_existing_gear_with_other_model_id_is_left_alone_with_warning() -> None:
     getriebe = Getriebe()
     getriebe.registriere_gang(
