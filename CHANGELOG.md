@@ -4,6 +4,22 @@ Alle wesentlichen Änderungen an **clutch** werden hier dokumentiert.
 
 Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] - Lokaler Modell-Tuning-Katalog (T-20261127-012700001)
+
+### Added
+- `Getriebe.apply_local_tuning_catalog(...)` und `clutch.local_catalog_bridge`: lokale Ollama-Gaenge aus
+  `ocean.model-tuning-catalog.v1`, gefiltert nach dem physischen Host-RAM (Stufen mit 0,5-GiB-Toleranz).
+  Neue optionale `Gang`-Felder `num_ctx_safe`, `recommended_max_tool_rounds`, `min_ram_gib`, `confidence_tier`.
+- Rueckgabewerte tragen `.warnings` (Slug-Kollision, abweichende model_id); der Sync-Rueckgabewert zusaetzlich
+  `.created` und `.merged`.
+
+### Fixed (Review PR #25)
+- Liegt der Host unter der kleinsten RAM-Stufe eines Modells, ist es nicht unterstuetzt (`ram_zu_knapp`) und fehlt
+  standardmaessig; vorher erschien es mit dem `num_ctx_safe` einer fremden RAM-Klasse (Metal-OOM-Muster).
+- Ein gleichnamiger, in `getriebe.json` kuratierter Gang wird nicht mehr ersetzt: nur `num_ctx_safe`, `min_ram_gib`
+  und `confidence_tier` werden ergaenzt; neue Gaenge laufen ueber `registriere_gang` (User-Overrides greifen).
+- Fehlerhafte Katalogeintraege ergeben `ValueError` statt `KeyError`/`TypeError`.
+
 ## [Unreleased] - Beleggestützter Ausführungsresolver
 
 T-20260822-230246761 ergänzt den aktuellen 0.6.3-Stand um einen
