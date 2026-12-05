@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
+from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from clutch.getriebe import Gang, Getriebe
@@ -152,14 +153,31 @@ def build_local_gears_from_catalog(
     return gears
 
 
-def _gear_with_same_model(getriebe: Getriebe, provider: str, model_id: str, endpoint: str) -> Optional[Gang]:
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
+
+
+def _endpoint_key(endpoint: Optional[str]) -> str:
+    """Comparable form of an Ollama endpoint: scheme and host are case-insensitive and
+    ``localhost``, ``127.0.0.1`` and ``::1`` name the same host."""
+    raw = (endpoint or _DEFAULT_ENDPOINT).strip()
+    try:
+        parts = urlsplit(raw)
+        port = parts.port
+    except ValueError:
+        return raw.rstrip("/")
+    host = (parts.hostname or "").lower()
+    if host in _LOOPBACK_HOSTS:
+        host = "localhost"
+    return f"{parts.scheme.lower()}://{host}:{port or ''}{parts.path.rstrip('/')}"
+
+
+def _gears_with_same_model(getriebe: Getriebe, provider: str, model_id: str, endpoint: str) -> list[Gang]:
     # The RAM tier belongs to this host: a gear that serves the model from another endpoint is no twin.
-    for gear in getriebe.alle_gaenge(einschliesslich_deaktiviert=True):
-        if gear.provider != provider or gear.model_id != model_id:
-            continue
-        if (gear.endpoint or _DEFAULT_ENDPOINT).rstrip("/") == (endpoint or _DEFAULT_ENDPOINT).rstrip("/"):
-            return gear
-    return None
+    key = _endpoint_key(endpoint)
+    return [
+        gear for gear in getriebe.alle_gaenge(einschliesslich_deaktiviert=True)
+        if gear.provider == provider and gear.model_id == model_id and _endpoint_key(gear.endpoint) == key
+    ]
 
 
 def sync_local_gears_into_getriebe(
@@ -175,7 +193,8 @@ def sync_local_gears_into_getriebe(
 
     Gears that do not exist yet are created via ``registriere_gang`` (user overrides apply).
     A gear that already exists (curated in ``getriebe.json``) under the same name, or under
-    another name with the same provider, ``model_id`` and endpoint, is NOT replaced and not duplicated:
+    another name with the same provider, ``model_id`` and endpoint, is NOT replaced and not duplicated
+    (``localhost``, ``127.0.0.1`` and ``::1`` count as the same endpoint; every such gear is enriched):
     only ``num_ctx_safe``, ``min_ram_gib`` and ``confidence_tier`` are filled in, all curated
     fields (strengths, availability, runners, lifecycle, costs, ...) stay untouched. If the
     existing gear points at a different ``model_id`` it is left alone and a warning is added.
@@ -193,24 +212,31 @@ def sync_local_gears_into_getriebe(
     result.warnings.extend(projected.warnings)
     for name, cfg in projected.items():
         existing = getriebe.gang(name, einschliesslich_deaktiviert=True)
-        if existing is None:
-            # Curated gear names do not always follow the catalog slug (``ollama-qwen3`` carries
-            # ``qwen3:4b``). Reuse that gear instead of registering the same model twice, which
-            # would also bring a model back that the user disabled under its curated name.
-            twin = _gear_with_same_model(getriebe, cfg["provider"], cfg["model_id"], cfg["endpoint"])
-            if twin is not None:
-                name, existing = twin.name, twin
         if existing is not None:
             if existing.model_id != cfg["model_id"]:
                 result.warnings.append(
                     f"existing gear '{name}' uses '{existing.model_id}', catalog entry '{cfg['model_id']}' skipped"
                 )
                 continue
-            existing.num_ctx_safe = cfg["num_ctx_safe"]
-            existing.min_ram_gib = cfg["min_ram_gib"]
-            existing.confidence_tier = cfg["confidence_tier"]
-            result[name] = existing
-            result.merged.append(name)
+            if _endpoint_key(existing.endpoint) != _endpoint_key(cfg["endpoint"]):
+                result.warnings.append(
+                    f"existing gear '{name}' serves '{existing.model_id}' from another endpoint, "
+                    "local RAM tier not applied"
+                )
+                continue
+            targets = [existing]
+        else:
+            # Curated gear names do not always follow the catalog slug (``ollama-qwen3`` carries
+            # ``qwen3:4b``). Reuse those gears instead of registering the same model twice, which
+            # would also bring a model back that the user disabled under its curated name.
+            targets = _gears_with_same_model(getriebe, cfg["provider"], cfg["model_id"], cfg["endpoint"])
+        if targets:
+            for target in targets:
+                target.num_ctx_safe = cfg["num_ctx_safe"]
+                target.min_ram_gib = cfg["min_ram_gib"]
+                target.confidence_tier = cfg["confidence_tier"]
+                result[target.name] = target
+                result.merged.append(target.name)
             continue
         gang = Gang(
             name=name,

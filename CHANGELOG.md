@@ -24,6 +24,9 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/en/1
   nicht unter dem Katalognamen zurueck.
   Ein Gang, der dasselbe Modell ueber einen anderen Endpoint bedient, gilt nicht als derselbe Gang und
   behaelt seine Werte (die RAM-Stufe gehoert zum lokalen Host).
+  `localhost`, `127.0.0.1` und `::1` gelten dabei als derselbe Endpoint; tragen mehrere lokale Gaenge dasselbe
+  Modell, werden alle ergaenzt. Das gilt auch fuer einen Gang, der wie der Katalogname heisst, aber einen anderen
+  Endpoint bedient: er bleibt unveraendert (Warnung).
 
 ## [Unreleased] - Beleggestützter Ausführungsresolver
 
