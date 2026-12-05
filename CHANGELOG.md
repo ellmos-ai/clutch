@@ -22,6 +22,8 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/en/1
 - Traegt ein kuratierter Gang dasselbe Modell unter anderem Namen (`ollama-qwen3` fuer `qwen3:4b`), wird er
   ergaenzt statt ein zweiter Gang (`ollama-qwen3-4b`) angelegt; ein vom Nutzer deaktiviertes Modell kehrt so
   nicht unter dem Katalognamen zurueck.
+  Ein Gang, der dasselbe Modell ueber einen anderen Endpoint bedient, gilt nicht als derselbe Gang und
+  behaelt seine Werte (die RAM-Stufe gehoert zum lokalen Host).
 
 ## [Unreleased] - Beleggestützter Ausführungsresolver
 
