@@ -5,6 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
+
 from clutch.getriebe import Gang, Getriebe
 from clutch.local_catalog_bridge import (
     OCEAN_TUNING_SCHEMA,
@@ -188,6 +191,43 @@ def test_same_model_on_another_endpoint_is_not_treated_as_twin() -> None:
     result = getriebe.apply_local_tuning_catalog(host_ram_gib=32.0, catalog_data=_sample_catalog())
     assert "remote-gemma4" not in result.merged and "ollama-gemma4-12b" in result.created
     assert (remote.num_ctx_safe, remote.min_ram_gib) == (None, None)
+
+
+def _gemma_gear(name: str, endpoint: str | None = None) -> Gang:
+    return Gang(name=name, provider="ollama", model_id="gemma4:12b", gang=1, leistung="basis",
+                kosten_input_1k=0.0, kosten_output_1k=0.0, max_context=8192, endpoint=endpoint)
+
+
+@pytest.mark.parametrize("endpoint", [
+    "http://127.0.0.1:11434", "HTTP://LocalHost:11434/", "http://[::1]:11434", None,
+])
+def test_loopback_spellings_of_the_local_endpoint_are_the_same_twin(endpoint) -> None:
+    getriebe = Getriebe()
+    curated = _gemma_gear("ollama-gemma4", endpoint)
+    getriebe.registriere_gang(curated)
+    result = getriebe.apply_local_tuning_catalog(host_ram_gib=32.0, catalog_data=_sample_catalog())
+    assert "ollama-gemma4" in result.merged and "ollama-gemma4-12b" not in result.created
+    assert curated.num_ctx_safe == 16384
+
+
+def test_every_local_gear_of_the_same_model_gets_the_ram_tier() -> None:
+    getriebe = Getriebe()
+    first, second = _gemma_gear("gemma-a"), _gemma_gear("gemma-b")
+    getriebe.registriere_gang(first)
+    getriebe.registriere_gang(second)
+    result = getriebe.apply_local_tuning_catalog(host_ram_gib=32.0, catalog_data=_sample_catalog())
+    assert {"gemma-a", "gemma-b"} <= set(result.merged)
+    assert (first.min_ram_gib, second.min_ram_gib) == (16, 16)
+
+
+def test_gear_named_like_the_catalog_slug_on_another_endpoint_keeps_its_values() -> None:
+    getriebe = Getriebe()
+    remote = _gemma_gear("ollama-gemma4-12b", "http://bighost:11434")
+    getriebe.registriere_gang(remote)
+    result = getriebe.apply_local_tuning_catalog(host_ram_gib=32.0, catalog_data=_sample_catalog())
+    assert "ollama-gemma4-12b" not in result.merged and "ollama-gemma4-12b" not in result.created
+    assert (remote.num_ctx_safe, remote.min_ram_gib) == (None, None)
+    assert any("another endpoint" in warning for warning in result.warnings)
 
 
 def test_existing_gear_with_other_model_id_is_left_alone_with_warning() -> None:
