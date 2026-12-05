@@ -19,6 +19,9 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/en/1
 - Ein gleichnamiger, in `getriebe.json` kuratierter Gang wird nicht mehr ersetzt: nur `num_ctx_safe`, `min_ram_gib`
   und `confidence_tier` werden ergaenzt; neue Gaenge laufen ueber `registriere_gang` (User-Overrides greifen).
 - Fehlerhafte Katalogeintraege ergeben `ValueError` statt `KeyError`/`TypeError`.
+- Traegt ein kuratierter Gang dasselbe Modell unter anderem Namen (`ollama-qwen3` fuer `qwen3:4b`), wird er
+  ergaenzt statt ein zweiter Gang (`ollama-qwen3-4b`) angelegt; ein vom Nutzer deaktiviertes Modell kehrt so
+  nicht unter dem Katalognamen zurueck.
 
 ## [Unreleased] - Beleggestützter Ausführungsresolver
 
